@@ -38,8 +38,8 @@ For each question, write two or three sentences in your own words, with one real
 1.
 2.
 3.
-4.
+4. In `gemini_client.py`, I give Gemini up to three attempts and wait one second, then two seconds, between failed requests. If all three fail, `handler.py` returns a friendly message. I verified that the chat route still returned HTTP 200 during a simulated provider failure.
 5.
 6.
-7.
+7. My live CLI question “What is FinnacleDesk?” took 1.41 seconds and used 82 tokens, with 44 input and 38 output. I read those counts from Gemini's response metadata. LangSmith uses the model and token counts for cost reporting.
 8.
