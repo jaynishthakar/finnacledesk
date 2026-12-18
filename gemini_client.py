@@ -49,4 +49,39 @@ def call_gemini(message_text: str, system_instruction: str) -> dict:
       usage_metadata (prompt_token_count, candidates_token_count, total_token_count);
     - duration: the seconds the call took, including any retries.
     """
-    raise NotImplementedError("Module 1: fill in call_gemini()")
+    # Step 1 — start the clock before anything else, so the duration includes
+    # any retry waits.  time.monotonic() is unaffected by system-clock changes.
+    start = time.monotonic()
+
+    # Step 2 — build the client and the config once; reuse them on each attempt.
+    # The key is read from the environment here and never stored or logged.
+    client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+    config = types.GenerateContentConfig(system_instruction=system_instruction)
+
+    # Step 3 — a small inner function that tenacity can retry.
+    # We decorate it in-line so the retry policy lives right next to the call.
+    @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=4))
+    def _call() -> object:
+        return client.models.generate_content(
+            model=MODEL_NAME,
+            contents=message_text,
+            config=config,
+        )
+
+    # Step 4 — run the call; convert any tenacity exhaustion into GeminiAPIError.
+    try:
+        response = _call()
+    except Exception as exc:
+        raise GeminiAPIError("Gemini did not respond after 3 attempts.") from exc
+
+    # Step 5 — read the real token counts; never estimate them.
+    usage = response.usage_metadata
+    return {
+        "reply": response.text or "",
+        "usage_metadata": {
+            "input_tokens": usage.prompt_token_count,
+            "output_tokens": usage.candidates_token_count,
+            "total_tokens": usage.total_token_count,
+        },
+        "duration": time.monotonic() - start,
+    }
