@@ -67,7 +67,27 @@ def search(question: str) -> List[dict]:
     with rule_id, title, text and source (from the passage's metadata), and score: how close it is,
     from 0 to 1, which is 1 minus the cosine distance Chroma returns.
     """
-    raise NotImplementedError("Module 2: fill in search()")
+    collection = open_collection()
+    matches = collection.query(
+        query_embeddings=[embed_question(question)],
+        n_results=TOP_K,
+        include=["metadatas", "distances"],
+    )
+    metadata_batches = matches["metadatas"]
+    distance_batches = matches["distances"]
+    if not metadata_batches or not distance_batches:
+        return []
+
+    return [
+        {
+            "rule_id": metadata["rule_id"],
+            "title": metadata["title"],
+            "text": metadata["text"],
+            "source": metadata["source"],
+            "score": min(1.0, max(0.0, 1.0 - distance)),
+        }
+        for metadata, distance in zip(metadata_batches[0], distance_batches[0], strict=True)
+    ]
 
 
 def found_rule_ids(reply: str, passages: List[dict]) -> List[str]:
@@ -76,4 +96,6 @@ def found_rule_ids(reply: str, passages: List[dict]) -> List[str]:
     A rule ID the search didn't find (for example a made-up FIN-099) is never in the list, so the desk
     never shows it as a source.
     """
-    raise NotImplementedError("Module 2: fill in found_rule_ids()")
+    retrieved_ids = {passage["rule_id"] for passage in passages}
+    cited_ids = (rule_id for rule_id in RULE_ID.findall(reply) if rule_id in retrieved_ids)
+    return list(dict.fromkeys(cited_ids))
