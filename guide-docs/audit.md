@@ -112,3 +112,15 @@ Please make sure guide-docs/guide-state.md and audit.md are up to date. Then run
 **Done** — Updating audit with code and test run entry, then staging files and running key check.
 
 **Decision** — Student approved. Proceeding with Finish stage.
+
+## Finish review, 2026-12-18T07:31:37Z
+
+**Student said**
+
+```
+check the things that have been done. some other agent has done the module 1. complete the remaining
+```
+
+**Done** — Verified the tagged Module 1 submission on GitHub and checked the implementation against the approved plan. Suppressed the provider's exception chain after retry exhaustion, reran the checks, and filled in the Module 1 interview notes.
+
+**Decision** — The existing `module-1` tag identifies the classroom submission. The earlier Build entry contains a placeholder for the student's message. The repository did not provide its exact wording during this review.

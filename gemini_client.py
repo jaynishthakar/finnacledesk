@@ -71,8 +71,8 @@ def call_gemini(message_text: str, system_instruction: str) -> dict:
     # Step 4 — run the call; convert any tenacity exhaustion into GeminiAPIError.
     try:
         response = _call()
-    except Exception as exc:
-        raise GeminiAPIError("Gemini did not respond after 3 attempts.") from exc
+    except Exception:
+        raise GeminiAPIError("Gemini did not respond after 3 attempts.") from None
 
     # Step 5 — read the real token counts; never estimate them.
     usage = response.usage_metadata

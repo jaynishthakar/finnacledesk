@@ -63,3 +63,12 @@ PASS: handle() returns a reply
 Results: 7/7 checks passed
 ✓ All checks passed! FinnacleDesk is ready to use.
 ```
+
+## Finish review
+
+Reran the checks after suppressing the provider exception chain on retry exhaustion.
+
+- `uv run pytest tests/test_module1.py` printed `6 passed, 1 skipped in 5.29s`.
+- `uv run ask.py "What is FinnacleDesk?" --as E012` returned “FinnacleDesk is the FinWorks employee service desk assistant, designed to help you quickly find answers and support for internal HR, IT, and workplace inquiries. How can I assist you today?” Its usage block reported `44` input tokens, `38` output tokens, `82` total tokens, and `1.41` seconds.
+- `uv run check.py` printed `PASS: POST /api/chat returns reply, steps, usage` and `Results: 7/7 checks passed`. The first run reached 7/7 and stopped when the Windows console could not print the final checkmark. The rerun with `PYTHONIOENCODING=utf-8` exited successfully.
+- A simulated provider failure printed `PASS: three model attempts and no provider detail in the caller's traceback` and `PASS: POST /api/chat returned HTTP 200 and a friendly reply after three failures`. The simulation used a fake Gemini client and required no connection change.

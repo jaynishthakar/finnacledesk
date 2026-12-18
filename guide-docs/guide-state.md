@@ -1,7 +1,7 @@
 # G.U.I.D.E. state
 
 - Module 1 — Gemini call
-- Stage — Finish (staging and committing)
-- Completed — Reviewed the starter, answered the design questions, received requirements and execution plan approval, drafted the code generation plan, implemented call_gemini(), ran all three verification commands, student approved after course-page checks.
-- Next — Stage files, run key check, commit.
-- Later — Nothing extra for Module 1.
+- Stage — Module 1 complete
+- Classroom submission — Commit `13901cc` and tag `module-1` verified on GitHub.
+- Follow-up — Kept provider exception details out of the retry failure traceback, reran the Module 1 checks, and recorded the interview notes.
+- Evidence — See `build/test-report.md`.
