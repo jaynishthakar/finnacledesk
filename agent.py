@@ -4,11 +4,12 @@ Use the helpers in model_tools.py: list_tools(), call_model(), call_tool(), tool
 ai_step() and tool_step().
 """
 
-from time import perf_counter
-from typing import TypedDict
+import operator
+import time
+from typing import Annotated, TypedDict
 
 from google.genai import types
-from langgraph.graph import END, START, StateGraph
+from langgraph.graph import END, StateGraph
 from mcp import ClientSession
 
 import model_tools
@@ -16,16 +17,16 @@ import model_tools
 MAX_AI_CALLS = 4  # a confused model must not loop and spend money
 
 
-class AgentState(TypedDict):
-    messages: list[types.Content]
-    pending_calls: list[types.FunctionCall]
-    reply: str
-    steps: list[dict]
+class State(TypedDict):
+    messages: Annotated[list, operator.add]      # the conversation, as Gemini's Content objects
+    steps: Annotated[list, operator.add]         # "What I did", in order
+    tool_results: Annotated[list, operator.add]
+    tool_calls: list                             # what the model asked for in its last reply
     ai_calls: int
     input_tokens: int
     output_tokens: int
     total_tokens: int
-    tool_results: list[dict]
+    reply: str
 
 
 async def answer(session: ClientSession, text: str, asker_id: str) -> dict:
@@ -45,72 +46,51 @@ async def answer(session: ClientSession, text: str, asker_id: str) -> dict:
     """
     tools = await model_tools.list_tools(session)
 
-    async def run_model(state: AgentState) -> dict:
+    async def model_step(state: State) -> dict:
         result = await model_tools.call_model(state["messages"], tools)
-        calls = result["tool_calls"]
-        ai_calls = state["ai_calls"] + 1
         usage = result["usage_metadata"]
+        number = state["ai_calls"] + 1
         return {
-            "messages": state["messages"] + [result["content"]],
-            "pending_calls": calls,
-            "reply": "" if calls else result["text"],
-            "steps": state["steps"] + [model_tools.ai_step(ai_calls, result)],
-            "ai_calls": ai_calls,
+            "messages": [result["content"]],
+            "steps": [model_tools.ai_step(number, result)],
+            "tool_calls": result["tool_calls"],
+            "ai_calls": number,
             "input_tokens": state["input_tokens"] + usage["input_tokens"],
             "output_tokens": state["output_tokens"] + usage["output_tokens"],
             "total_tokens": state["total_tokens"] + usage["total_tokens"],
+            "reply": result["text"],
         }
 
-    async def run_tools(state: AgentState) -> dict:
-        calls_and_results = []
-        steps = []
-        tool_results = []
-        for call in state["pending_calls"]:
-            start = perf_counter()
+    async def tool_step(state: State) -> dict:
+        steps, results, replies = [], [], []
+        for call in state["tool_calls"]:
+            start = time.time()
             try:
-                result = await model_tools.call_tool(session, call.name, call.args or {}, asker_id)
-            except Exception as error:
-                result = error
-            else:
-                tool_results.append({"name": call.name, "data": result})
-            calls_and_results.append((call, result))
-            steps.append(model_tools.tool_step(call.name, result, round(perf_counter() - start, 2)))
-        return {
-            "messages": state["messages"] + [model_tools.tool_reply(calls_and_results)],
-            "pending_calls": [],
-            "steps": state["steps"] + steps,
-            "tool_results": state["tool_results"] + tool_results,
-        }
+                data = await model_tools.call_tool(session, call.name, dict(call.args or {}), asker_id)
+                results.append({"name": call.name, "data": data})
+            except Exception as e:  # the model hears about the failure and can answer anyway
+                data = e
+            steps.append(model_tools.tool_step(call.name, data, round(time.time() - start, 2)))
+            replies.append((call, data))
+        return {"messages": [model_tools.tool_reply(replies)], "steps": steps, "tool_results": results}
 
-    def next_step(state: AgentState) -> str:
-        if state["pending_calls"] and state["ai_calls"] < MAX_AI_CALLS:
+    def route(state: State) -> str:
+        """The edge: only chooses where to go next. It changes nothing."""
+        if state["tool_calls"] and state["ai_calls"] < MAX_AI_CALLS:
             return "tools"
-        return END
+        return "end"
 
-    graph = StateGraph(AgentState)
-    graph.add_node("model", run_model)
-    graph.add_node("tools", run_tools)
-    graph.add_edge(START, "model")
-    graph.add_conditional_edges("model", next_step, {"tools": "tools", END: END})
+    graph = StateGraph(State)
+    graph.add_node("model", model_step)
+    graph.add_node("tools", tool_step)
+    graph.set_entry_point("model")
+    graph.add_conditional_edges("model", route, {"tools": "tools", "end": END})
     graph.add_edge("tools", "model")
 
-    state = await graph.compile().ainvoke({
+    final = await graph.compile().ainvoke({
         "messages": [types.Content(role="user", parts=[types.Part(text=text)])],
-        "pending_calls": [],
-        "reply": "",
-        "steps": [],
-        "ai_calls": 0,
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "total_tokens": 0,
-        "tool_results": [],
+        "steps": [], "tool_results": [], "tool_calls": [],
+        "ai_calls": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "reply": "",
     })
-    return {
-        "reply": state["reply"],
-        "steps": state["steps"],
-        "ai_calls": state["ai_calls"],
-        "input_tokens": state["input_tokens"],
-        "output_tokens": state["output_tokens"],
-        "total_tokens": state["total_tokens"],
-        "tool_results": state["tool_results"],
-    }
+    reply = final["reply"] if not final["tool_calls"] else ""  # stopped at the limit mid-way: no answer
+    return {key: final[key] for key in ("steps", "ai_calls", "input_tokens", "output_tokens", "total_tokens", "tool_results")} | {"reply": reply}
