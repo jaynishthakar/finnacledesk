@@ -5,20 +5,41 @@ the tool's name, its description (the docstring) and its inputs (the parameters)
 so write the description for the model: what the tool returns, and in what format.
 """
 
+import csv
 import json
 import logging
-from typing import Annotated
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Annotated, Any
 
 from dotenv import load_dotenv
 from mcp.server.fastmcp import Context, FastMCP
-from pydantic import BaseModel, Field
+from mcp.types import ContentBlock
+from pydantic import BaseModel, ConfigDict, Field
 
 import handbook_search
 
 load_dotenv()  # this server runs in its own process, so it loads .env itself
 logger = logging.getLogger(__name__)
 
-mcp = FastMCP("finnacle")
+CLAIMS_PATH = Path(__file__).resolve().parents[1] / "data" / "expense_claims.csv"
+
+
+class ClaimsToolInput(BaseModel):
+    """The claims tool accepts an empty argument object."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class FinnacleMCP(FastMCP):
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Sequence[ContentBlock] | dict[str, Any]:
+        if name == "get_my_expense_claims":
+            # Validate before FastMCP builds the arguments for the tool function.
+            ClaimsToolInput.model_validate(arguments)
+        return await super().call_tool(name, arguments)
+
+
+mcp = FinnacleMCP("finnacle")
 
 
 def asker_id_from(ctx: Context) -> str | None:
@@ -51,4 +72,28 @@ def search_handbook(
     return json.dumps(handbook_search.search(checked.question), ensure_ascii=False)
 
 
-# Module 3a: add the get_my_expense_claims tool below this line.
+@mcp.tool()
+def get_my_expense_claims(ctx: Context) -> str:
+    """Return the current employee's expense claims as a JSON list, newest expense first.
+
+    This tool takes no inputs. The desk supplies the employee ID in request metadata.
+    A successful lookup with no matching claims returns an empty list.
+
+    Each claim has a claim_id and employee_id, an expense_date (YYYY-MM-DD),
+    the vendor name and expense category, the amount as a whole number of
+    rupees, the claim status, decided_by (a decision code or an empty string
+    if the claim has no decision), and submitted_on (YYYY-MM-DD).
+    """
+    asker_id = asker_id_from(ctx)
+    if not asker_id:
+        raise ValueError("No asker_id in request metadata")
+
+    with CLAIMS_PATH.open(encoding="utf-8", newline="") as claims_file:
+        claims = [
+            row | {"amount": int(row["amount"])}
+            for row in csv.DictReader(claims_file)
+            if row["employee_id"] == asker_id
+        ]
+    claims.sort(key=lambda claim: claim["expense_date"], reverse=True)
+    logger.info("get_my_expense_claims returned %d claims", len(claims))
+    return json.dumps(claims, ensure_ascii=False)
